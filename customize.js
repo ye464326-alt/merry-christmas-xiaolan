@@ -347,6 +347,7 @@ export function customize({announce}) {
     photos.forEach(photo => URL.revokeObjectURL(photo.url));
   });
   return {
+    hasPhotos: () => photos.length>0,
     openNext() {
       if (photos.length) openPhoto(album.open ? selected+1 : selected);
     }

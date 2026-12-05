@@ -25,10 +25,16 @@
     <aside id="gesture-panel" class="gesture-panel" aria-label="手势识别" hidden>
       <button id="gesture-preview-toggle" type="button" aria-controls="gesture-preview" aria-expanded="true">收起手势预览</button>
       <div id="gesture-preview">
-        <video id="gesture-video" aria-label="镜像摄像头预览" autoplay muted playsinline></video>
-        <div class="gesture-help">张掌散开 · 握拳聚拢<br>挥手旋转 · 捏合切照片</div>
+        <div class="gesture-feed">
+          <video id="gesture-video" aria-label="镜像摄像头预览" autoplay muted playsinline></video>
+          <canvas id="gesture-overlay" width="480" height="360" aria-hidden="true"></canvas>
+        </div>
+        <progress id="gesture-meter" max="100" value="0" aria-label="手掌开合度" hidden></progress>
+        <div class="gesture-readout">
+          <span id="gesture-percentage" aria-hidden="true" hidden>开合 0%</span>
+          <span id="gesture-status" role="status"></span>
+        </div>
       </div>
-      <div id="gesture-status" role="status"></div>
     </aside>
     <div class="view-tools">
       <div class="toast" id="status" role="status" hidden></div>

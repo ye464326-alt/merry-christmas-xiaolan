@@ -70,7 +70,10 @@ function start(context,canvas) {
   let nextYaw=0, nextPitch=0;
   let inertiaX=0,inertiaY=0;
   let lastInput=-Infinity;
-  let morph=0, scattered=false;
+  let morph=0, morphTarget=0, scattered=false;
+  let morphRate=2.85;
+  let lastHandOpenness;
+  let manualHandAnchor;
   let lastFrame=performance.now(), time=0;
   let pixelFactor=1, distance=55;
   let hiddenUI=false;
@@ -124,10 +127,40 @@ function start(context,canvas) {
     firework.resize();
   }
 
-  function setScatter(value) {
+  function labelScatter(value) {
+    if (scattered===value) return;
     scattered=value;
     scatterButton.setAttribute('aria-pressed',String(value));
     scatterButton.lastChild.textContent=value ? '聚拢' : '散开';
+  }
+
+  function setScatter(value) {
+    labelScatter(value);
+    morphTarget=Number(value);
+    morphRate=2.85;
+    manualHandAnchor=lastHandOpenness;
+  }
+
+  function followHand(openness) {
+    lastHandOpenness=openness;
+    // An explicit toggle holds until the hand makes a fresh opening or closing motion.
+    if (manualHandAnchor!==undefined && Math.abs(openness-manualHandAnchor)<0.065) return;
+    manualHandAnchor=undefined;
+    morphTarget=openness;
+    morphRate=7.8;
+    labelScatter(openness>=0.60);
+  }
+
+  function releaseHand(openness) {
+    lastHandOpenness=undefined;
+    if (manualHandAnchor===undefined) {
+      const open=openness>=0.60;
+      labelScatter(open);
+      morphTarget=Number(open);
+      morphRate=3.2;
+    }
+    manualHandAnchor=undefined;
+    indicateInput();
   }
 
   function indicateInput() {
@@ -144,8 +177,16 @@ function start(context,canvas) {
   });
   createGestureControl({
     button:document.querySelector('#gesture'),announce,
-    onState:setScatter,
-    onTurn(turn) {nextYaw+=turn;indicateInput();},
+    onHand:followHand,
+    onLoss:releaseHand,
+    onTurn(turn,tilt) {
+      inertiaX=inertiaY=0;
+      if (!turn && !tilt) return;
+      nextYaw+=turn;
+      nextPitch=THREE.MathUtils.clamp(nextPitch+tilt,-0.36,0.36);
+      indicateInput();
+    },
+    hasPhotos:personal.hasPhotos,
     onPhoto:personal.openNext
   });
 
@@ -242,24 +283,25 @@ function start(context,canvas) {
     const frameStart=performance.now();
     const raw=(now-lastFrame)/1000;
     const dt=THREE.MathUtils.clamp(raw,0,0.05);
-    const motion=preference.matches?0:1;
     lastFrame=now;
-    time+=Math.min(raw,0.12)*(motion ? 1 : 0.21);
-    const response=1-Math.exp(-dt*9.5);
+    time+=Math.min(raw,0.12);
+    const interactionTime=THREE.MathUtils.clamp(raw,0,0.20);
+    const response=1-Math.exp(-interactionTime*9.5);
     if (!pointers.size) {
       const dragDamp=Math.exp(-dt*7.5);
-      nextYaw+=inertiaX*dt*0.35*motion;
-      nextPitch=THREE.MathUtils.clamp(nextPitch+inertiaY*dt*0.22*motion,-0.42,0.42);
+      nextYaw+=inertiaX*dt*0.35;
+      nextPitch=THREE.MathUtils.clamp(nextPitch+inertiaY*dt*0.22,-0.42,0.42);
       inertiaX*=dragDamp;
       inertiaY*=dragDamp;
-      if (now-lastInput>2400) nextYaw+=dt*0.084*motion;
+      if (lastHandOpenness===undefined && now-lastInput>2400) {
+        nextYaw+=dt*(preference.matches ? 0.018 : 0.084);
+      }
     }
     yaw+=(nextYaw-yaw)*response;
     pitch+=(nextPitch-pitch)*response;
     zoom+=(zoomTarget-zoom)*response;
-    const destination=scattered?1:0;
-    morph=THREE.MathUtils.damp(morph,destination,motion ? 2.65 : 22,dt);
-    if (Math.abs(morph-destination)<0.001) morph=destination;
+    morph=THREE.MathUtils.damp(morph,morphTarget,morphRate,interactionTime);
+    if (Math.abs(morph-morphTarget)<0.004) morph=morphTarget;
 
     camera.position.set(0,2.6-THREE.MathUtils.clamp(1-zoom,0,0.5)*1.0,distance*zoom);
     target.set(0,(mobile ? 0.79 : 1.54)+THREE.MathUtils.clamp(1-zoom,0,0.46)*10.4*(1-morph),0);
@@ -271,14 +313,13 @@ function start(context,canvas) {
       const u=layer.material.uniforms;
       u.uTime.value=time;
       u.uMorph.value=morph;
-      u.uMotion.value=motion ? 1 : 0.32;
       u.uPixels.value=pixelFactor;
     }
     // Cancel the component of root rotation applied to the far star field and ground.
     for (const layer of particles.atmosphere) {
       layer.quaternion.copy(root.quaternion).invert();
     }
-    const fade=1-THREE.MathUtils.smoothstep(morph,0.03,0.76);
+    const fade=1-THREE.MathUtils.smoothstep(morph,0,0.91);
     backdrop.uSpread.value=morph;
     for (const u of [...ribbons,pool,...star.materials]) {
       u.uFade.value=fade;
@@ -314,7 +355,7 @@ function start(context,canvas) {
         const at=(list,q) => list[Math.floor((list.length-1)*q)] ?? null;
         const debug=context.getExtension('WEBGL_debug_renderer_info');
         return {
-          viewport:[innerWidth,innerHeight,devicePixelRatio],renderPixels:[canvas.width,canvas.height],mobile,morph,zoom,zoomTarget,yaw,pitch,
+          viewport:[innerWidth,innerHeight,devicePixelRatio],renderPixels:[canvas.width,canvas.height],mobile,morph,morphTarget,morphRate,reducedMotion:preference.matches,zoom,zoomTarget,yaw,pitch,
           counts:{...particles.counts,...ornaments.counts},calls:renderer.info.render.calls,
           gpu:debug ? context.getParameter(debug.UNMASKED_RENDERER_WEBGL) : context.getParameter(context.RENDERER),
           samples:ms.length,fps:ms.length ? 1000*ms.length/ms.reduce((sum,n) => sum+n,0) : null,

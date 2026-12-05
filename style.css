@@ -162,10 +162,30 @@ input::file-selector-button, .music-actions button, .photo-actions button, #phot
   font-size: 11px;
   text-align: center;
 }
-.gesture-panel button { width: 100%; min-height: 32px; border-radius: 6px; }
-.gesture-panel video { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #100806; border-radius: 5px; transform: scaleX(-1); }
-.gesture-help { padding: 6px 0; color: #ddba86; line-height: 1.6; }
-#gesture-status { padding: 4px 0; }
+.gesture-panel button { width: 100%; min-height: 34px; border-radius: 6px; }
+.gesture-feed { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 5px; background: #100806; }
+.gesture-feed video, .gesture-feed canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+.gesture-feed video { object-fit: contain; }
+.gesture-feed canvas { pointer-events: none; }
+#gesture-meter {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin: 8px 0 2px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  appearance: none;
+  color: #efd09a;
+  background: #60452e;
+}
+#gesture-meter::-webkit-progress-bar { background: #60452e; }
+#gesture-meter::-webkit-progress-value { background: #efd09a; }
+#gesture-meter::-moz-progress-bar { background: #efd09a; }
+.gesture-readout { display: flex; justify-content: center; align-items: baseline; gap: 5px; min-height: 20px; padding-top: 4px; white-space: nowrap; }
+#gesture-percentage { font-variant-numeric: tabular-nums; }
+#gesture-percentage:not([hidden]) + #gesture-status::before { content: "· "; color: #ba9364; }
+#gesture-status { color: #dab98a; }
 @media (max-width: 700px) {
   .greeting { top: max(7vh, calc(env(safe-area-inset-top) + 14px)); }
   h1 { font-size: clamp(17px, 6.4vw, 45px); letter-spacing: .085em; }
@@ -173,7 +193,8 @@ input::file-selector-button, .music-actions button, .photo-actions button, #phot
   .view-tools { left: 12px; right: 12px; align-items: center; bottom: max(21px, calc(env(safe-area-inset-bottom) + 10px)); }
   .toolbar button { padding: 0 clamp(9px, 3.5vw, 14px); min-height: 44px; }
   .panel { margin: auto auto max(82px, calc(env(safe-area-inset-bottom) + 61px)); }
-  .gesture-panel { right: 10px; bottom: max(82px, calc(env(safe-area-inset-bottom) + 71px)); width: 134px; }
+  .gesture-panel { right: max(8px, env(safe-area-inset-right)); bottom: max(80px, calc(env(safe-area-inset-bottom) + 69px)); width: 120px; padding: 5px; font-size: 10px; }
+  .gesture-panel button { min-height: 44px; }
 }
 @media (max-width: 700px), (pointer: coarse) {
   .memory { width: min(clamp(35px, 10.5vw, 67px), 13dvh); inset-inline-start: max(8px, env(safe-area-inset-left)); }
