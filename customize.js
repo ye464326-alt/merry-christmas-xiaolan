@@ -79,7 +79,7 @@ function createMusic() {
       if (!fileUrl) {
         bus=context.createGain();
         const now=context.currentTime;
-        bus.gain.setValueAtTime(0.001,now);
+        bus.gain.setValueAtTime(0.075,now);
         bus.gain.exponentialRampToValueAtTime(.58,now+0.85);
         bus.connect(context.destination);
         schedule();

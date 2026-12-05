@@ -260,12 +260,12 @@ export function createFireworks(fwCanvas) {
             mote(p.x+p.vx*p.age,p.y+p.vy*p.age,p.size,(1-p.age/p.life)*.67);
         }
         for (const point of tipTrace) point.age += dt;
-        while (tipTrace[0]?.age > .30) tipTrace.shift();
+        while (tipTrace[0]?.age > .39) tipTrace.shift();
         fwCtx.globalAlpha = 1;
         fwCtx.lineCap = 'round';
         for (let i=1; i<tipTrace.length; i++) {
             const a=tipTrace[i-1], b=tipTrace[i];
-            const opacity=(1-a.age/.30)*.47;
+            const opacity=(1-a.age/.39)*.57;
             fwCtx.lineWidth=1.3;
             fwCtx.strokeStyle='rgba(255,210,139,'+opacity+')';
             fwCtx.beginPath();

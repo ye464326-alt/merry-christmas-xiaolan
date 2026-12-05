@@ -80,15 +80,17 @@ export function worldPalmOpenness(joints) {
   return { openness, fingers, pinchGap: () => distance3D(tip,joints[8])/palmSize };
 }
 
-function readHand(landmarks, aspect) {
-  const center = {x:0,y:0,z:0};
+function palmCenter(landmarks) {
+  const center = {x:0,y:0};
   for (const joint of palmJoints) {
     center.x += landmarks[joint].x / palmJoints.length;
     center.y += landmarks[joint].y / palmJoints.length;
-    center.z += (landmarks[joint].z ?? 0) / palmJoints.length;
   }
-  // MediaPipe x and z share a scale. Convert y to match x before measuring.
-  const distance = (a,b) => Math.hypot(a.x-b.x, (a.y-b.y)/aspect, 0.8*((a.z??0)-(b.z??0)));
+  return center;
+}
+
+function readNormalizedPose(landmarks, aspect, center) {
+  const distance = (a,b) => Math.hypot(a.x-b.x, (a.y-b.y)/aspect);
   const wrist = landmarks[0];
   const palm = Math.max(0.0001, distance(wrist,landmarks[9])+distance(landmarks[5],landmarks[17]));
   const reach = fingertips.map(joint => (0.68*distance(landmarks[joint],wrist)+0.32*distance(landmarks[joint],center))/palm);
@@ -103,9 +105,7 @@ function readHand(landmarks, aspect) {
   return {
     openness: clamp((openness-0.08)/0.84, 0, 1),
     fingers,
-    pinchGap: () => distance(landmarks[4],landmarks[8])/palm,
-    x: 1-(center.x+landmarks[9].x)/2,
-    y: (center.y+landmarks[9].y)/2
+    pinchGap: () => distance(landmarks[4],landmarks[8])/palm
   };
 }
 
@@ -230,9 +230,9 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
   }
 
   function follow(session,landmarks,world,now) {
-    const screen = readHand(landmarks,video.videoWidth/video.videoHeight);
+    const center = palmCenter(landmarks);
     const spatial = worldPalmOpenness(world);
-    const hand = spatial ?? screen;
+    const hand = spatial ?? readNormalizedPose(landmarks,video.videoWidth/video.videoHeight,center);
     session.landmarks = spatial ? 'world' : 'normalized';
     session.raw = hand.openness;
     const filtered = session.opennessFilter.filter(hand.openness,now/1000);
@@ -241,7 +241,10 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
       session.openness = clamp((filtered-0.012)/0.976,0,1);
     }
 
-    const position = session.palmFilter.filter(screen,now/1000);
+    const position = session.palmFilter.filter({
+      x: 1-(center.x+landmarks[9].x)/2,
+      y: (center.y+landmarks[9].y)/2
+    },now/1000);
     const anchor = session.anchor ??= {x:position.x,y:position.y};
     const dx = position.x-clamp(anchor.x,position.x-0.004,position.x+0.004);
     const dy = position.y-clamp(anchor.y,position.y-0.004,position.y+0.004);
