@@ -26,7 +26,6 @@ function createMusic() {
     request++;
     playing=false;
     starting=false;
-    starting=false;
     audio.pause();
     clearTimeout(timer);
     if (bus) {
@@ -79,7 +78,9 @@ function createMusic() {
       button.textContent='暂停音乐';
       if (!fileUrl) {
         bus=context.createGain();
-        bus.gain.value=.58;
+        const now=context.currentTime;
+        bus.gain.setValueAtTime(0.001,now);
+        bus.gain.exponentialRampToValueAtTime(.58,now+0.85);
         bus.connect(context.destination);
         schedule();
       }
@@ -116,6 +117,7 @@ function createMusic() {
     stop();
     if (!event.persisted && fileUrl) URL.revokeObjectURL(fileUrl);
   });
+  return () => { if (!playing && !starting) void play(); };
 }
 
 export function customize({announce}) {
@@ -339,7 +341,7 @@ export function customize({announce}) {
     }
   });
 
-  createMusic();
+  const playMusic=createMusic();
   window.addEventListener('pagehide',event => {
     if (event.persisted) return;
     upload++;
@@ -347,6 +349,7 @@ export function customize({announce}) {
     photos.forEach(photo => URL.revokeObjectURL(photo.url));
   });
   return {
+    playMusic,
     hasPhotos: () => photos.length>0,
     openNext() {
       if (photos.length) openPhoto(album.open ? selected+1 : selected);

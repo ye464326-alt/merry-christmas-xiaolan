@@ -211,3 +211,127 @@ input::file-selector-button, .music-actions button, .photo-actions button, #phot
   .panel { margin: auto 15px auto auto; }
 }
 @media (prefers-reduced-motion: reduce) { .memory img:last-child { animation: none; } }
+
+.greeting, .view-tools { transition: opacity .7s ease; }
+.intro-active .greeting, .intro-active .view-tools, .intro-active #memories, .intro-active .gesture-panel {
+  visibility: hidden;
+  opacity: 0;
+}
+.intro-active .greeting, .intro-active .view-tools { transition: none; }
+#fireworks-canvas { position: fixed; z-index: 3; }
+#intro { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; }
+.intro-cover {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 58% at 50% 54%, #160d07 0%, #0a0604 66%, #070504 100%);
+  opacity: var(--cover, 1);
+}
+.intro-cover::after {
+  content: "";
+  position: absolute;
+  inset: 7%;
+  background-image:
+    radial-gradient(circle at 12% 32%, #c8a06f 0 .7px, transparent 1.4px),
+    radial-gradient(circle at 19% 69%, #9a7454 0 .6px, transparent 1.3px),
+    radial-gradient(circle at 24% 23%, #ebbb77 0 .7px, transparent 1.5px),
+    radial-gradient(circle at 27% 84%, #a8805c 0 .8px, transparent 1.5px),
+    radial-gradient(circle at 29% 52%, #b18b5d 0 .7px, transparent 1.3px),
+    radial-gradient(circle at 31% 39%, #ba8f5f 0 .65px, transparent 1.4px),
+    radial-gradient(circle at 37% 17%, #9a7858 0 .6px, transparent 1.5px),
+    radial-gradient(circle at 37% 72%, #d8a671 0 .65px, transparent 1.4px),
+    radial-gradient(circle at 43% 25%, #cdaa75 0 .8px, transparent 1.4px),
+    radial-gradient(circle at 45% 82%, #bc9367 0 .7px, transparent 1.4px),
+    radial-gradient(circle at 49% 18%, #a77d55 0 .6px, transparent 1.4px),
+    radial-gradient(circle at 50% 74%, #b28861 0 .65px, transparent 1.5px),
+    radial-gradient(circle at 57% 24%, #b18d64 0 .7px, transparent 1.4px),
+    radial-gradient(circle at 61% 83%, #e3b57a 0 .75px, transparent 1.5px),
+    radial-gradient(circle at 64% 33%, #c69459 0 .65px, transparent 1.4px),
+    radial-gradient(circle at 65% 69%, #b18d61 0 .6px, transparent 1.3px),
+    radial-gradient(circle at 70% 47%, #9b7954 0 .65px, transparent 1.4px),
+    radial-gradient(circle at 74% 11%, #c09a6e 0 .75px, transparent 1.4px),
+    radial-gradient(circle at 75% 77%, #c9a271 0 .8px, transparent 1.5px),
+    radial-gradient(circle at 80% 26%, #a98154 0 .75px, transparent 1.5px),
+    radial-gradient(circle at 82% 57%, #dfb174 0 .65px, transparent 1.4px),
+    radial-gradient(circle at 88% 64%, #bb916a 0 .7px, transparent 1.4px);
+  mask-image: radial-gradient(ellipse, transparent 19%, #000 60%, transparent 94%);
+  animation: intro-dust-breathe 5s ease-in-out infinite alternate;
+}
+#intro-light {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 26px 38px 35px;
+  border-radius: 28px;
+  color: #f6dbad;
+}
+#intro-light:hover { background: #db9e5110; }
+.intro-spark {
+  font: 44px/1 Georgia, serif;
+  color: #ffe9ba;
+  margin-bottom: 12px;
+  text-shadow: 0 0 15px #f8b458b5, 0 0 44px #f8b45891;
+  animation: intro-spark-breathe 3.3s ease-in-out infinite alternate;
+}
+.intro-action { padding-left: .31em; font-size: 18px; letter-spacing: .31em; }
+.intro-recipient { font-size: 12px; letter-spacing: .18em; color: #c1a27b; }
+#intro-skip {
+  position: absolute;
+  inset: max(14px, env(safe-area-inset-top)) max(17px, env(safe-area-inset-right)) auto auto;
+  min-width: 55px;
+  min-height: 44px;
+  border-radius: 999px;
+  color: #c2a986;
+  font-size: 12px;
+  letter-spacing: .12em;
+}
+#intro-note {
+  position: relative;
+  width: min(88vw, 795px);
+  margin-top: -4vh;
+  text-align: center;
+  filter: blur(var(--dispersion, 0px));
+}
+#intro-note p {
+  margin: 0 0 1em;
+  font: 400 clamp(19px, 3.1vw, 33px)/1.8 "Songti SC", "Noto Serif CJK SC", "SimSun", Georgia, serif;
+  color: #f8d9a4;
+  letter-spacing: .075em;
+  text-shadow: 0 0 20px #ed9c4f64;
+  opacity: 0;
+}
+#intro-note p:first-child span { display: inline-block; }
+#intro-note .intro-signature {
+  margin: .5em max(5%, 14px) 0 auto;
+  color: #e6bd83;
+  font-size: clamp(17px, 2.4vw, 24px);
+  text-align: right;
+}
+.intro-signature em {
+  margin-right: .25em;
+  font: italic 1.6em/1.25 "Snell Roundhand", "Brush Script MT", "Segoe Script", "Palatino Linotype", Georgia, serif;
+  letter-spacing: 0;
+}
+#intro-replay {
+  justify-self: start;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid #d6a9684a;
+  border-radius: 7px;
+  background: #c9954520;
+  font-size: 13px;
+}
+@keyframes intro-spark-breathe { from { opacity: .7; transform: scale(.92); } to { opacity: 1; transform: scale(1.09); } }
+@keyframes intro-dust-breathe { from { opacity: .16; } to { opacity: .38; } }
+@media (max-width: 480px) {
+  #intro-note { width: min(84vw, 365px); }
+  #intro-note p { letter-spacing: .045em; }
+  #intro-note p:first-child { text-wrap: balance; }
+  #intro-note p:first-child span { display: inline-block; }
+#intro-note .intro-signature { margin-top: 1em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-spark, .intro-cover::after { animation: none; }
+  .intro-cover::after { opacity: .22; }
+}

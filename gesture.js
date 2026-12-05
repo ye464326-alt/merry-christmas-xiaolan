@@ -1,8 +1,10 @@
 /* Hand classification adapted from wangxj26/starlit-christmas-tree (Apache-2.0). */
+import { OneEuro, OneEuroVector } from './one-euro.js';
+
 let loaderQueue = Promise.resolve();
 
 const standalone=typeof __STANDALONE__ !== 'undefined' && __STANDALONE__;
-const loadLandmarker=typeof __STANDALONE__ !== 'undefined' && __STANDALONE__ ? null : function () {
+const loadLandmarker=typeof __STANDALONE__ !== 'undefined' && __STANDALONE__ ? null : function (preferred = 'GPU') {
   const load = loaderQueue.then(async () => {
     const {FilesetResolver,HandLandmarker}=await import('./vendor/mediapipe/vision_bundle.mjs');
     const local=await FilesetResolver.forVisionTasks('./vendor/mediapipe/wasm');
@@ -10,19 +12,25 @@ const loadLandmarker=typeof __STANDALONE__ !== 'undefined' && __STANDALONE__ ? n
     const config={
       ...previous,
       printErr(message) {
-        // Emscripten sends this successful startup diagnostic to stderr.
-        if (message==='INFO: Created TensorFlow Lite XNNPACK delegate for CPU.') console.info(message);
-        else if (previous?.printErr) previous.printErr(message);
-        else console.error(message);
+        // Emscripten sends both informational startup diagnostics and delegate failures here.
+        // The rejected initialization promise handles failed startup and recovery.
+        console.debug(message);
       }
     };
     globalThis.Module=config;
     try {
-      // CPU keeps the hand tracker independent of the scene's WebGL context.
-      return await HandLandmarker.createFromOptions(local,{
-        baseOptions:{modelAssetPath:'./vendor/hand_landmarker.task',delegate:'CPU'},
+      const create = delegate => HandLandmarker.createFromOptions(local,{
+        baseOptions:{modelAssetPath:'./vendor/hand_landmarker.task',delegate},
         runningMode:'VIDEO',numHands:1
       });
+      for (const delegate of preferred==='GPU' ? ['GPU','CPU'] : ['CPU']) {
+        try {
+          return { landmarker: await create(delegate), delegate };
+        } catch (error) {
+          if (delegate==='CPU') throw error;
+          console.info('MediaPipe GPU unavailable; trying CPU.');
+        }
+      }
     } finally {
       if (globalThis.Module===config || globalThis.Module===undefined) globalThis.Module=previous;
     }
@@ -39,7 +47,38 @@ const fingerBones = [
 ];
 const lostAfter = 420;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-const alpha = (elapsed, timeConstant) => 1 - Math.exp(-elapsed / timeConstant);
+const endStops = openness => clamp((openness-0.075)/0.85,0,1);
+const jointDirection = (from,to) => [to.x-from.x,to.y-from.y,to.z-from.z];
+const length = vector => Math.hypot(...vector);
+const distance3D = (a,b) => length(jointDirection(a,b));
+const cosine = (a,b) => clamp((a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/Math.max(1e-10,length(a)*length(b)),-1,1);
+const remap = (value, closed, open) => clamp((value-closed)/(open-closed),0,1);
+
+export function worldPalmOpenness(joints) {
+  if (joints?.length!==21 || !joints.every(p => [p.x,p.y,p.z].every(Number.isFinite))) return undefined;
+  const wrist = joints[0];
+  const palmWidth = distance3D(joints[5],joints[17]);
+  const palmSize = palmWidth+distance3D(wrist,joints[9]);
+  if (palmSize<1e-5) return undefined;
+  const fingers = [5,9,13,17].map(mcp => {
+    const [root,pip,dip,tip] = joints.slice(mcp,mcp+4);
+    const proximal = jointDirection(root,pip);
+    const middle = jointDirection(pip,dip);
+    const distal = jointDirection(dip,tip);
+    const alignment = 0.51*cosine(proximal,middle)+0.28*cosine(proximal,jointDirection(pip,tip))+0.21*cosine(middle,distal);
+    const curl = remap(alignment,0.10,0.91);
+    const base = remap(cosine(jointDirection(wrist,root),proximal),-0.42,0.68);
+    return curl*(0.64+0.36*base);
+  });
+  const [cmc,mcp,ip,tip] = joints.slice(1,5);
+  const across = jointDirection(joints[17],joints[5]);
+  const extend = (cosine(jointDirection(cmc,mcp),jointDirection(mcp,ip))+
+    cosine(jointDirection(mcp,ip),jointDirection(ip,tip)))/2;
+  const away = cosine(across,jointDirection(joints[5],tip));
+  const thumb = 0.48*remap(extend,0.18,0.92)+0.52*remap(away,-0.25,0.83);
+  const openness = endStops(0.10*thumb+0.225*fingers.reduce((sum,value) => sum+value,0));
+  return { openness, fingers, pinchGap: () => distance3D(tip,joints[8])/palmSize };
+}
 
 function readHand(landmarks, aspect) {
   const center = {x:0,y:0,z:0};
@@ -70,7 +109,7 @@ function readHand(landmarks, aspect) {
   };
 }
 
-export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPhoto,hasPhotos}) {
+export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPhoto,hasPhotos,onTip}) {
   const panel = document.querySelector('#gesture-panel');
   const preview = document.querySelector('#gesture-preview');
   const toggle = document.querySelector('#gesture-preview-toggle');
@@ -99,7 +138,7 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
 
   function showOpenness(openness) {
     const value = Math.round(openness*100);
-    if (meter.value!==value) {
+    if (meter.value!==value || meter.hidden) {
       meter.value = value;
       percentage.textContent = '开合 '+value+'%';
     }
@@ -137,8 +176,14 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
   }
 
   function finishPose(session) {
+    clearTimeout(session.lossTimer);
     if (session.openness!==undefined) onLoss(session.openness);
-    session.openness = session.filtered = session.position = session.pinchSince = undefined;
+    onTip(null);
+    session.openness = session.anchor = session.pinchSince = undefined;
+    session.raw = undefined;
+    session.opennessFilter.reset();
+    session.palmFilter.reset();
+    session.tipFilter.reset();
     session.pinched = false;
     session.freezeUntil = 0;
     clearSkeleton();
@@ -151,7 +196,8 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
     button.setAttribute('aria-pressed','false');
     panel.hidden = true;
     if (!session) return;
-    cancelAnimationFrame(session.frame);
+    if (session.frameSource==='video') video.cancelVideoFrameCallback(session.frame);
+    else cancelAnimationFrame(session.frame);
     finishPose(session);
     for (const track of session.stream?.getTracks() ?? []) track.stop();
     video.pause();
@@ -183,32 +229,32 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
     return session.pinchSince!==undefined || now<session.freezeUntil;
   }
 
-  function follow(session,landmarks,now) {
-    const elapsed = clamp(now-session.lastHand,1,150);
-    session.lastHand = now;
-    const hand = readHand(landmarks,video.videoWidth/video.videoHeight);
+  function follow(session,landmarks,world,now) {
+    const screen = readHand(landmarks,video.videoWidth/video.videoHeight);
+    const spatial = worldPalmOpenness(world);
+    const hand = spatial ?? screen;
+    session.landmarks = spatial ? 'world' : 'normalized';
+    session.raw = hand.openness;
+    const filtered = session.opennessFilter.filter(hand.openness,now/1000);
     const frozen = updatePinch(session,hand,now);
     if (session.openness===undefined || !frozen) {
-      // With a large hand movement the EMA responds faster. Rate limiting then
-      // catches isolated outliers; small changes get extra smoothing near rest.
-      session.filtered ??= hand.openness;
-      session.openness ??= hand.openness;
-      const change = Math.abs(hand.openness-session.filtered);
-      session.filtered += (hand.openness-session.filtered)*alpha(elapsed,change>0.09 ? 55 : 115);
-      const limit = elapsed*0.0055;
-      session.openness += clamp(session.filtered-session.openness,-limit,limit);
-      if (hand.openness===0 && session.openness<0.008) session.openness=0;
-      if (hand.openness===1 && session.openness>0.992) session.openness=1;
+      session.openness = clamp((filtered-0.012)/0.976,0,1);
     }
 
-    const position = session.position ??= {x:hand.x,y:hand.y,anchorX:hand.x,anchorY:hand.y};
-    const response = alpha(elapsed,78);
-    position.x += (hand.x-position.x)*response;
-    position.y += (hand.y-position.y)*response;
-    const dx = position.x-clamp(position.anchorX,position.x-0.004,position.x+0.004);
-    const dy = position.y-clamp(position.anchorY,position.y-0.004,position.y+0.004);
-    position.anchorX += dx;
-    position.anchorY += dy;
+    const position = session.palmFilter.filter(screen,now/1000);
+    const anchor = session.anchor ??= {x:position.x,y:position.y};
+    const dx = position.x-clamp(anchor.x,position.x-0.004,position.x+0.004);
+    const dy = position.y-clamp(anchor.y,position.y-0.004,position.y+0.004);
+    anchor.x += dx;
+    anchor.y += dy;
+    const {x,y,z} = landmarks[8];
+    onTip(session.tipFilter.filter({x:clamp(1-x,0,1),y:clamp(y,0,1),z},now/1000));
+    clearTimeout(session.lossTimer);
+    session.lossTimer = setTimeout(() => {
+      if (active!==session) return;
+      finishPose(session);
+      showStatus('等待手掌进入画面');
+    },lostAfter);
     onTurn(dx*(2*Math.PI/0.72),dy*1.75);
     onHand(session.openness);
     drawSkeleton(landmarks);
@@ -216,26 +262,52 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
     showStatus(session.pinched || now<session.freezeUntil ? '已切换相册' : '跟手过渡中');
   }
 
-  function predict(session) {
+  function schedule(session) {
+    const handler = (now,metadata) => predict(session,now,metadata?.mediaTime ?? video.currentTime);
+    session.frame = session.frameSource==='video' ? video.requestVideoFrameCallback(handler) : requestAnimationFrame(handler);
+  }
+
+  async function useDelegate(session, preferred) {
+    const {landmarker,delegate} = await loadLandmarker(preferred);
+    if (active!==session) {
+      landmarker.close();
+      return;
+    }
+    session.landmarker = landmarker;
+    session.delegate = delegate;
+    console.info('MediaPipe hand tracking: '+delegate+' / '+session.frameSource);
+    showStatus('等待手掌进入画面');
+    schedule(session);
+  }
+
+  async function predict(session,now,mediaTime) {
     if (active!==session) return;
     try {
-      const now = performance.now();
-      if (video.readyState>=2 && now-session.at>=33 && session.previousVideo!==video.currentTime) {
-        session.previousVideo = video.currentTime;
-        session.at = now;
-        const hand = session.landmarker.detectForVideo(video,now).landmarks[0];
-        if (hand) follow(session,hand,now);
+      if (video.readyState>=2 && mediaTime!==session.previousVideo) {
+        session.previousVideo = mediaTime;
+        const result = session.landmarker.detectForVideo(video,now);
+        session.frames++;
+        const hand = result.landmarks[0];
+        if (hand) follow(session,hand,result.worldLandmarks?.[0],now);
         else {
+          onTip(null);
           clearSkeleton();
           session.pinchSince = undefined;
         }
       }
-      if (session.openness!==undefined && now-session.lastHand>=lostAfter) {
-        finishPose(session);
-        showStatus('等待手掌进入画面');
-      }
-      session.frame = requestAnimationFrame(() => predict(session));
+      schedule(session);
     } catch {
+      if (session.delegate==='GPU') {
+        session.landmarker.close();
+        session.landmarker = undefined;
+        finishPose(session);
+        try {
+          await useDelegate(session,'CPU');
+          return;
+        } catch {
+          if (active!==session) return;
+        }
+      }
       stop();
       announce('手势识别已停止，可继续用鼠标或触屏。');
     }
@@ -250,7 +322,13 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
       announce('此页面无法访问摄像头，可继续用鼠标或触屏。');
       return;
     }
-    const session={at:-Infinity,lastHand:-Infinity,lastPhoto:-Infinity,freezeUntil:0};
+    const session={
+      lastPhoto:-Infinity,freezeUntil:0,frames:0,
+      frameSource:typeof video.requestVideoFrameCallback==='function' ? 'video' : 'animation',
+      opennessFilter:new OneEuro(1.2,0.48),
+      palmFilter:new OneEuroVector(1.85,2.75),
+      tipFilter:new OneEuroVector(2.6,4.4)
+    };
     active=session;
     button.setAttribute('aria-pressed','true');
     panel.hidden=false;
@@ -271,14 +349,7 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
       video.srcObject=stream;
       await video.play();
       if (active!==session) return;
-      const walker=await loadLandmarker();
-      if (active!==session) {
-        walker.close();
-        return;
-      }
-      session.landmarker=walker;
-      showStatus('等待手掌进入画面');
-      predict(session);
+      await useDelegate(session,'GPU');
     } catch (error) {
       if (active!==session) return;
       stop();
@@ -299,4 +370,11 @@ export function createGestureControl({button,announce,onHand,onLoss,onTurn,onPho
     }
   });
   window.addEventListener('pagehide',stop);
+  return {
+    stop,
+    read: () => active && ({
+      delegate:active.delegate, frameSource:active.frameSource, frames:active.frames,
+      landmarks:active.landmarks, openness:active.openness, rawOpenness:active.raw
+    })
+  };
 }

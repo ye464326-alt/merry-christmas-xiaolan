@@ -7,7 +7,7 @@ const shapeVertex = [
 ].join('\n');
 
 const output = ['#include <tonemapping_fragment>', '#include <colorspace_fragment>'].join('\n');
-const uniforms = () => ({ uTime: { value: 0 }, uFade: { value: 1 } });
+const uniforms = () => ({ uTime: { value: 0 }, uFade: { value: 1 }, uIntro: { value: 1 }, uFlare: { value: 0 } });
 
 export function createBackdrop(scene) {
   const material = new THREE.ShaderMaterial({
@@ -65,14 +65,19 @@ export function createRibbons(root) {
         'gl_Position=projectionMatrix*pos;}'
       ].join('\n'),
       fragmentShader: [
-        'uniform float uTime,uFade; varying vec2 vUv; varying float vFront;',
+        'uniform float uTime,uFade,uIntro; varying vec2 vUv; varying float vFront;',
         'void main(){',
         ' float d=fract(vUv.x-uTime*0.23+0.5)-0.5;',
         ' float wave=exp(-d*d*740.);',
         ' float taper=smoothstep(0.,0.045,vUv.x)*(1.-smoothstep(0.943,1.,vUv.x));',
         ' float form=0.39+0.55*smoothstep(-2.6,3.1,vFront);',
         ' vec3 tint=mix(vec3(0.78,0.34,0.062),vec3(3.6,2.55,1.39),wave);',
-        ' float opacity=(0.66+0.28*wave)*uFade*taper*form;',
+        ' float front = uIntro * 1.16 - vUv.x;',
+        ' float growing = smoothstep(0.00, 0.061, front);',
+        ' float edge = (front-0.055)*21.0;',
+        ' float leading = exp(-edge*edge) * (1.0-step(1.0,uIntro));',
+        ' tint += vec3(3.5,2.0,0.75)*leading;',
+        ' float opacity=(0.66+0.28*wave+0.40*leading)*uFade*taper*form*growing;',
         '#if SECONDARY == 1',
         ' opacity *= 0.35;',
         '#endif',
@@ -94,7 +99,7 @@ export function createPool(scene) {
     uniforms: uniforms(),
     vertexShader: shapeVertex,
     fragmentShader: [
-      'uniform float uFade,uTime; varying vec2 vUv;',
+      'uniform float uFade,uTime,uIntro; varying vec2 vUv;',
       'void main(){',
       ' vec2 p=vUv*2.-1.; float r=length(p);',
       ' float outer=exp(-r*r*6.6)*(1.-smoothstep(0.61,1.,r));',
@@ -102,7 +107,9 @@ export function createPool(scene) {
       ' float softRing=exp(-pow((r-0.37)*15.,2.))*0.052;',
       ' float ripple=0.95+0.05*sin(r*21.-uTime*0.9);',
       ' vec3 tint=mix(vec3(0.36,0.125,0.012),vec3(0.85,0.38,0.074),inner);',
-      ' gl_FragColor=vec4(tint,(outer*0.22+inner*0.43+softRing)*uFade*ripple);',
+      ' float edge = (r-uIntro*3.4)*16.0;',
+      ' float opening = exp(-edge*edge) * (1.0-smoothstep(0.08,0.27,uIntro));',
+      ' gl_FragColor=vec4(tint,(outer*0.22+inner*0.43+softRing+opening*0.37)*uFade*ripple*smoothstep(0.0,0.075,uIntro));',
       output,
       '}'
     ].join('\n'),
@@ -184,14 +191,14 @@ export function createStar(root, mobile) {
       'void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy;gl_Position=projectionMatrix*p;}'
     ].join('\n'),
     fragmentShader: [
-      'uniform float uFade,uTime; varying vec2 vUv;',
+      'uniform float uFade,uTime,uFlare; varying vec2 vUv;',
       'void main(){',
       ' vec2 q=(vUv*2.-1.)*vec2(1.55,1.);float r=length(q);',
       ' float disc=exp(-r*r*11.)*0.19+exp(-r*r*44.)*0.19;',
       ' float h=exp(-abs(q.y)*155.-abs(q.x)*5.2)*0.35;',
       ' float v=exp(-abs(q.x)*140.-abs(q.y)*10.5)*0.27;',
       ' float cutoff=(1.-smoothstep(0.65,1.0,abs(q.y)))*(1.-smoothstep(1.15,1.55,abs(q.x)));',
-      ' gl_FragColor=vec4(vec3(1.45,0.79,0.31),(disc+h+v)*uFade*cutoff*(0.92+0.08*sin(uTime*1.3)));',
+      ' gl_FragColor=vec4(vec3(1.45,0.79,0.31),(disc*(1.0+uFlare*3.0)+(h+v)*(1.0+uFlare*2.0))*uFade*cutoff*(0.92+0.08*sin(uTime*1.3)));',
       output,
       '}'
     ].join('\n'),
@@ -297,7 +304,7 @@ export function createOrnaments(root, mobile) {
     const mesh = isRuby ? ruby : champagne;
     const slot = isRuby ? rubyIndex++ : goldIndex++;
     mesh.setColorAt(slot,tint);
-    jewels.push({p,direction,size,mesh,slot,phase:random()*TAU});
+    jewels.push({p,direction,size,mesh,slot,tint,phase:random()*TAU});
   }
   for(let i=0;i<bulbCount;i++) {
     const t = 0.038+0.92*(i+random()*0.65)/bulbCount;
@@ -314,34 +321,45 @@ export function createOrnaments(root, mobile) {
   for (const mesh of [ruby,champagne]) mesh.instanceColor.needsUpdate = true;
   const pose = new THREE.Object3D();
   const tone = new THREE.Color();
+  const accent = new THREE.Color(1.45,1.19,0.89);
+  const reveal = (y,intro) => THREE.MathUtils.smoothstep(intro - (y-FLOOR)/(TIP-FLOOR)*0.88,0.015,0.10);
+  const pulse = reveal => 4 * reveal * (1-reveal);
+  let previousIntro = 1;
   return {
     counts: {jewels:jewelCount,bulbs:bulbCount},
-    update(time,progress) {
+    update(time,progress,intro) {
       const blend = THREE.MathUtils.smoothstep(progress,0.10,0.97);
-      jewels.forEach(({p,direction,size,mesh,slot,phase},i) => {
+      jewels.forEach(({p,direction,size,mesh,slot,phase,tint},i) => {
+        const lit = reveal(p.y,intro);
+        const shine = pulse(lit);
         pose.position.lerpVectors(p,direction,blend);
         pose.position.y += Math.sin(phase+time*0.75)*0.043;
         pose.rotation.set(0.2*Math.sin(phase+time*0.25),phase+time*(0.23+0.21*blend),0.15*Math.sin(phase));
-        pose.scale.setScalar(size*(1-0.43*blend));
+        pose.scale.setScalar(Math.max(0.0001,size*(1-0.43*blend)*lit*(1+0.32*shine)));
         pose.updateMatrix();
         mesh.setMatrixAt(slot,pose.matrix);
+        if (intro<1 || previousIntro<1) mesh.setColorAt(slot,tone.copy(tint).lerp(accent,shine*0.32));
         pose.position.y += size*0.98*(1-0.43*blend);
         pose.scale.multiplyScalar(0.57);
         pose.updateMatrix();
         cap.setMatrixAt(i,pose.matrix);
       });
       lights.forEach(({p,direction,size,phase,tone:base},i) => {
+        const lit = reveal(p.y,intro);
+        const shine = pulse(lit);
         const breath = 0.64+0.36*(0.5+0.5*Math.sin(time*(0.85+0.19*Math.sin(phase))+phase));
         pose.position.lerpVectors(p,direction,blend);
         pose.position.y += Math.sin(phase+time*0.83)*0.031;
         pose.rotation.set(0,phase,0);
-        pose.scale.setScalar(size*(0.86+0.23*breath));
+        pose.scale.setScalar(Math.max(0.0001,size*(0.86+0.23*breath)*lit*(1+0.44*shine)));
         pose.updateMatrix();
         lamps.setMatrixAt(i,pose.matrix);
-        tone.copy(base).multiplyScalar(breath);
+        tone.copy(base).multiplyScalar(breath*(1+1.7*shine));
         lamps.setColorAt(i,tone);
       });
       for (const mesh of [ruby,champagne,cap,lamps]) mesh.instanceMatrix.needsUpdate=true;
+      if (intro<1 || previousIntro<1) ruby.instanceColor.needsUpdate=champagne.instanceColor.needsUpdate=true;
+      previousIntro=intro;
       lamps.instanceColor.needsUpdate=true;
     }
   };

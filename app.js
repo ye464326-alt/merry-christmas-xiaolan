@@ -3,11 +3,12 @@ import { EffectComposer } from './vendor/three/addons/postprocessing/EffectCompo
 import { RenderPass } from './vendor/three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
-import { createParticles, TAU } from './particles.js';
+import { createParticles, FLOOR, TIP } from './particles.js';
 import { createBackdrop, createRibbons, createStar, createPool, createOrnaments, makeStudio } from './details.js';
 import { createFireworks } from './fireworks.js';
 import { createGestureControl } from './gesture.js';
 import { customize } from './customize.js';
+import { createIntro } from './intro.js';
 
 const canvasHost=document.querySelector('#canvas');
 const scatterButton=document.querySelector('#scatter');
@@ -80,6 +81,42 @@ function start(context,canvas) {
   const measurements=[];
   const timed=new URLSearchParams(location.search).has('qa');
   const target=new THREE.Vector3();
+  const pointerPos=new THREE.Vector3();
+  const pointerPlane=new THREE.Plane(new THREE.Vector3(0,0,1),0);
+  const raycaster=new THREE.Raycaster();
+  const pointerNdc=new THREE.Vector2();
+  const projected=new THREE.Vector3();
+  let fingertip;
+  let pointerStrength=0;
+  const projectHeight = y => {
+    projected.set(0,y,0).project(camera);
+    return { x:(projected.x+1)*innerWidth/2, y:(1-projected.y)*innerHeight/2 };
+  };
+
+  const intro=createIntro({
+    reducedMotion:preference,
+    playMusic:personal.playMusic,
+    onDust:lines => firework.releaseWords(lines,projectHeight(FLOOR)),
+    onBurst:() => firework.introBurst(projectHeight(TIP+0.84),preference.matches),
+    onReplay() {
+      gesture.stop();
+      setScatter(false);
+      morph=morphTarget=0;
+      yaw=nextYaw=pitch=nextPitch=inertiaX=inertiaY=0;
+      zoom=zoomTarget=1;
+      lastHandOpenness=manualHandAnchor=undefined;
+      hiddenUI=false;
+      document.querySelector('.greeting').hidden=false;
+      document.querySelector('.view-tools').hidden=false;
+      firework.clearIntro();
+      firework.clearForReplay();
+    },
+    onFinish() {
+      firework.clearIntro();
+      canvasHost.focus({preventScroll:true});
+      indicateInput();
+    }
+  });
 
   function replaceTier() {
     if (tier) {
@@ -175,10 +212,14 @@ function start(context,canvas) {
   fireworksButton.addEventListener('click',() => {
     if (firework.trigger()) announce('烟花即将绽放');
   });
-  createGestureControl({
+  const gesture=createGestureControl({
     button:document.querySelector('#gesture'),announce,
     onHand:followHand,
     onLoss:releaseHand,
+    onTip(point) {
+      fingertip=point;
+      firework.fingertip(point);
+    },
     onTurn(turn,tilt) {
       inertiaX=inertiaY=0;
       if (!turn && !tilt) return;
@@ -258,7 +299,7 @@ function start(context,canvas) {
     zoomBy(Math.exp(THREE.MathUtils.clamp(event.deltaY*units,-800,800)*0.00115));
   },{passive:false});
   window.addEventListener('keydown',event => {
-    if (event.repeat || event.target.matches('input,button,textarea') || document.querySelector('dialog[open]')) return;
+    if (intro.frame.phase!=='done' || event.repeat || event.target.matches('input,button,textarea') || document.querySelector('dialog[open]')) return;
     if (event.key.toLowerCase()==='h') {
       hiddenUI=!hiddenUI;
       document.querySelector('.greeting').hidden=hiddenUI;
@@ -279,6 +320,7 @@ function start(context,canvas) {
     indicateInput();
   });
 
+  let primed=false;
   function render(now) {
     const frameStart=performance.now();
     const raw=(now-lastFrame)/1000;
@@ -287,13 +329,15 @@ function start(context,canvas) {
     time+=Math.min(raw,0.12);
     const interactionTime=THREE.MathUtils.clamp(raw,0,0.20);
     const response=1-Math.exp(-interactionTime*9.5);
+    const opening=intro.update(now);
+    const forming=opening.phase!=='done';
     if (!pointers.size) {
       const dragDamp=Math.exp(-dt*7.5);
       nextYaw+=inertiaX*dt*0.35;
       nextPitch=THREE.MathUtils.clamp(nextPitch+inertiaY*dt*0.22,-0.42,0.42);
       inertiaX*=dragDamp;
       inertiaY*=dragDamp;
-      if (lastHandOpenness===undefined && now-lastInput>2400) {
+      if (!forming && lastHandOpenness===undefined && now-lastInput>2400) {
         nextYaw+=dt*(preference.matches ? 0.018 : 0.084);
       }
     }
@@ -308,12 +352,24 @@ function start(context,canvas) {
     camera.lookAt(target);
     camera.updateMatrixWorld();
     root.rotation.set(pitch,yaw,0);
+    if (fingertip) {
+      root.updateMatrixWorld();
+      pointerNdc.set(fingertip.x*2-1,1-fingertip.y*2);
+      raycaster.setFromCamera(pointerNdc,camera);
+      if (raycaster.ray.intersectPlane(pointerPlane,pointerPos)) root.worldToLocal(pointerPos);
+    }
+    pointerStrength=THREE.MathUtils.damp(pointerStrength,fingertip ? 0.86 : 0,13,interactionTime);
+    if (pointerStrength<0.001) pointerStrength=0;
     const timeUniforms=[...particles.tree,...particles.atmosphere];
     for (const layer of timeUniforms) {
       const u=layer.material.uniforms;
       u.uTime.value=time;
       u.uMorph.value=morph;
       u.uPixels.value=pixelFactor;
+      u.uIntro.value=opening.progress;
+      u.uMotion.value=preference.matches ? 0.4 : 1;
+      u.uPointerPos.value.copy(pointerPos);
+      u.uPointerStrength.value=pointerStrength;
     }
     // Cancel the component of root rotation applied to the far star field and ground.
     for (const layer of particles.atmosphere) {
@@ -324,16 +380,29 @@ function start(context,canvas) {
     for (const u of [...ribbons,pool,...star.materials]) {
       u.uFade.value=fade;
       u.uTime.value=time;
+      u.uIntro.value=opening.progress;
       if (u.uPixels) u.uPixels.value=pixelFactor;
     }
-    star.rig.visible=fade>0.006;
+    const starProgress=opening.star;
+    const pop=THREE.MathUtils.smoothstep(starProgress,0,0.23);
+    const flare=pop*Math.pow(Math.max(0,1-starProgress),3.5);
+    star.rig.visible=starProgress>=0 && fade>0.006;
+    star.rig.scale.setScalar(0.08+0.92*pop+0.19*flare);
+    for (const u of star.materials) {
+      u.uFlare.value=flare;
+      u.uFade.value=fade*THREE.MathUtils.smoothstep(starProgress,0,0.13);
+    }
     star.rig.rotation.y=-yaw+0.21*Math.sin(time*0.61)+0.16;
     star.rig.rotation.z=0.028*Math.sin(time*0.38)-0.025;
     star.orbit.rotation.y=time*0.16;
-    ornaments.update(time,morph);
-    firework.paint(dt);
+    ornaments.update(time,morph,opening.progress);
+    firework.paint(dt,Math.min(raw,0.15));
     renderer.info.reset();
-    composer.render(dt);
+    // Prime the same scene once behind the cover before its first visible frame.
+    if (opening.elapsed>=4.32 || opening.phase==='done' || !primed) {
+      composer.render(dt);
+      primed=true;
+    }
     if (timed && raw>0 && raw<1 && !document.hidden) {
       measurements.push({ms:raw*1000,cpu:performance.now()-frameStart});
       if (measurements.length>300) measurements.shift();
@@ -361,11 +430,20 @@ function start(context,canvas) {
           samples:ms.length,fps:ms.length ? 1000*ms.length/ms.reduce((sum,n) => sum+n,0) : null,
           frameMedian:at(ms,.50),frameP95:at(ms,.95),submitMedian:at(cpu,.50),submitP95:at(cpu,.95),
           bloom:{strength:bloom.strength,radius:bloom.radius,threshold:bloom.threshold},
-          fireworks:firework.active,dialogs:document.querySelectorAll('dialog[open]').length
+          intro:{...intro.frame,ribbonProgress:ribbons[0].uIntro.value,starVisible:star.rig.visible},
+          gesture:gesture.read(),pointerStrength,pointerPos:pointerPos.toArray(),fingertip,
+          fireworks:firework.active,fineEffects:firework.fineEffects,dialogs:document.querySelectorAll('dialog[open]').length
         };
       }
     };
   }
+}
+
+function showCanvasError() {
+  document.querySelector('#intro').hidden=true;
+  document.querySelector('#scene').inert=false;
+  document.body.classList.remove('intro-active');
+  announce(document.querySelector('#canvas-error').content.textContent);
 }
 
 const canvas=document.createElement('canvas');
@@ -375,8 +453,8 @@ if (context) {
     start(context,canvas);
   } catch (error) {
     console.error(error);
-    announce(document.querySelector('#canvas-error').content.textContent);
+    showCanvasError();
   }
 } else {
-  announce(document.querySelector('#canvas-error').content.textContent);
+  showCanvasError();
 }

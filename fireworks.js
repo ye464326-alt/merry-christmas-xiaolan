@@ -5,6 +5,14 @@ export function createFireworks(fwCanvas) {
         let fwWidth, fwHeight, fwScale;
         let particles = [];
         let smokes = [];
+        const launches = new Set();
+        function queueLaunch(callback, delay) {
+            const timer = setTimeout(() => {
+                launches.delete(timer);
+                callback();
+            },delay);
+            launches.add(timer);
+        }
 
         const glowCanvas = document.createElement('canvas'); glowCanvas.width = 32; glowCanvas.height = 32;
         const gCtx = glowCanvas.getContext('2d'); const gradG = gCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
@@ -119,19 +127,19 @@ export function createFireworks(fwCanvas) {
                 const targetX = startX + stepX * i;
                 const targetY = targetBaseY + random(-50, 50) * fwScale;
                 const depth = random(0.8, 1.2);
-                setTimeout(() => { particles.push(new Shell(cx, fwHeight, targetX, targetY, 'willow', depth)); }, i * 200);
+                queueLaunch(() => { particles.push(new Shell(cx, fwHeight, targetX, targetY, 'willow', depth)); }, i * 200);
             }
-            setTimeout(() => {
+            queueLaunch(() => {
                 for (let i = 0; i < 6; i++) {
                     const x = (i < 3) ? (fwWidth * 0.15 + i*30*fwScale) : (fwWidth * 0.85 - (i-3)*30*fwScale);
                     const tx = x + (i < 3 ? 50 : -50) * fwScale;
-                    setTimeout(() => { particles.push(new Shell(x, fwHeight, tx, fwHeight*0.6, 'comet', 0.8)); }, i * 150);
+                    queueLaunch(() => { particles.push(new Shell(x, fwHeight, tx, fwHeight*0.6, 'comet', 0.8)); }, i * 150);
                 }
             }, 1200);
-            setTimeout(() => {
+            queueLaunch(() => {
                 for (let i = 0; i < 3; i++) {
                     const x = cx + (i - 1) * 200 * fwScale;
-                    setTimeout(() => { particles.push(new Shell(x, fwHeight, x, fwHeight*0.3, 'willow', 1.0)); }, i * 300);
+                    queueLaunch(() => { particles.push(new Shell(x, fwHeight, x, fwHeight*0.3, 'willow', 1.0)); }, i * 300);
                 }
             }, 2000);
         }
@@ -139,10 +147,178 @@ export function createFireworks(fwCanvas) {
         // ==========================================
     let dirty = false;
     let elapsed = 0;
-    function paint(dt) {
+    let fineElapsed = 0;
+    let dedicationDust = [];
+    const fingertipDust = [];
+    const goldGlow = document.createElement('canvas');
+    goldGlow.width = goldGlow.height = 32;
+    const goldInk = goldGlow.getContext('2d');
+    const goldGradient = goldInk.createRadialGradient(16,16,0,16,16,16);
+    goldGradient.addColorStop(0,'#fff5db');
+    goldGradient.addColorStop(.35,'#ffd493a0');
+    goldGradient.addColorStop(1,'#f6a44f00');
+    goldInk.fillStyle=goldGradient;
+    goldInk.fillRect(0,0,32,32);
+    const tipTrace = [];
+    let lastTip;
+    let ring;
+    let introComets = [];
+
+    function releaseWords(lines, destination) {
+        dedicationDust = [];
+        const range = document.createRange();
+        for (const line of lines) {
+            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                for (let i = 0; i < node.length; i++) {
+                    if (!node.data[i].trim()) continue;
+                    range.setStart(node, i);
+                    range.setEnd(node, i + 1);
+                    const bounds = range.getBoundingClientRect();
+                    for (let count = 0; count < 8; count++) {
+                        dedicationDust.push({
+                            x: bounds.left + random(0.12, 0.88) * bounds.width,
+                            y: bounds.top + random(0.24, 0.81) * bounds.height,
+                            targetX: destination.x + random(-0.09, 0.09) * fwWidth,
+                            targetY: destination.y + random(-8, 8),
+                            sway: random(-38, 38) * fwScale, age: -random(0, .37),
+                            life: random(.63, 1.52), size: random(1.1, 4.2)
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    function fingertip(point) {
+        if (!point) {
+            lastTip = undefined;
+            return;
+        }
+        const x = point.x * fwWidth, y = point.y * fwHeight;
+        const distance = lastTip ? Math.hypot(x-lastTip.x,y-lastTip.y) : 0;
+        const count = Math.min(15, Math.ceil(distance / 5) + 2);
+        const previous = distance < fwWidth*.35 ? (lastTip ?? {x,y}) : {x,y};
+        for (let i = 0; i < count; i++) {
+            const step = (i + 1) / count;
+            fingertipDust.push({
+                x: previous.x + (x-previous.x)*step + random(-3,3),
+                y: previous.y + (y-previous.y)*step + random(-3,3),
+                vx: random(-16,16), vy: random(-13,11),
+                age: 0, life: random(.16,.46), size: random(2.3,5.8)
+            });
+        }
+        if (distance >= fwWidth*.35) tipTrace.length = 0;
+        if (distance > 1.3 || !lastTip) tipTrace.push({x,y,age:0});
+        lastTip = {x,y};
+    }
+
+    function introBurst(star, reduced) {
+        ring = { ...star, age: 0, life: reduced ? .55 : 1.05, reduced };
+        if (reduced) return;
+        for (const direction of fwWidth < 580 ? [1] : [-1,1]) {
+            const width = Math.min(fwWidth*.29,230);
+            const x = star.x + direction * width;
+            const y = star.y + fwHeight*(direction > 0 ? .135 : .055);
+            for (let i = 0; i < 17; i++) {
+                const angle = random(-Math.PI, Math.PI), speed = random(35, 96) * fwScale;
+                introComets.push({
+                    x, y, vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
+                    age: direction > 0 ? -.16 : -.02, life: random(.6,1.13)
+                });
+            }
+        }
+    }
+
+    function mote(x, y, diameter, opacity) {
+        fwCtx.globalAlpha = opacity;
+        fwCtx.drawImage(goldGlow, x-diameter/2, y-diameter/2, diameter, diameter);
+    }
+
+    function paintFineEffects(dt) {
+        for (let i = dedicationDust.length-1; i >= 0; i--) {
+            const p = dedicationDust[i];
+            p.age += dt;
+            if (p.age >= p.life) {
+                dedicationDust.splice(i,1);
+                continue;
+            }
+            if (p.age < 0) continue;
+            const progress = p.age / p.life;
+            const x = p.x + (p.targetX-p.x)*progress*progress + Math.sin(progress*Math.PI)*p.sway;
+            const y = p.y + (p.targetY-p.y)*progress*progress;
+            mote(x,y,p.size,Math.min(1,progress*12)*Math.pow(1-progress,.73)*.83);
+        }
+        for (let i = fingertipDust.length-1; i >= 0; i--) {
+            const p = fingertipDust[i];
+            p.age += dt;
+            if (p.age >= p.life) {
+                fingertipDust.splice(i,1);
+                continue;
+            }
+            mote(p.x+p.vx*p.age,p.y+p.vy*p.age,p.size,(1-p.age/p.life)*.67);
+        }
+        for (const point of tipTrace) point.age += dt;
+        while (tipTrace[0]?.age > .30) tipTrace.shift();
+        fwCtx.globalAlpha = 1;
+        fwCtx.lineCap = 'round';
+        for (let i=1; i<tipTrace.length; i++) {
+            const a=tipTrace[i-1], b=tipTrace[i];
+            const opacity=(1-a.age/.30)*.47;
+            fwCtx.lineWidth=1.3;
+            fwCtx.strokeStyle='rgba(255,210,139,'+opacity+')';
+            fwCtx.beginPath();
+            fwCtx.moveTo(a.x,a.y);
+            fwCtx.lineTo(b.x,b.y);
+            fwCtx.stroke();
+        }
+        if (lastTip) {
+            mote(lastTip.x,lastTip.y,15,.59);
+            mote(lastTip.x,lastTip.y,5,.92);
+        }
+        fwCtx.globalAlpha = 1;
+        if (ring) {
+            ring.age += dt;
+            const progress = ring.age/ring.life;
+            if (progress >= 1) ring = undefined;
+            else {
+                const radius = ring.reduced ? 20 : 9 + Math.min(180,fwWidth*.24) * Math.sqrt(progress);
+                fwCtx.strokeStyle = 'rgba(255,212,143,' + (.46*Math.sin(Math.PI*progress)*Math.pow(1-progress,.68)) + ')';
+                fwCtx.lineWidth = 1.2;
+                fwCtx.beginPath();
+                fwCtx.ellipse(ring.x,ring.y,radius,radius*.81,0,0,Math.PI*2);
+                fwCtx.stroke();
+            }
+        }
+        for (let i = introComets.length-1; i >= 0; i--) {
+            const p = introComets[i];
+            p.age += dt;
+            if (p.age >= p.life) {
+                introComets.splice(i,1);
+                continue;
+            }
+            if (p.age < 0) continue;
+            const tail = Math.max(0,p.age-.17);
+            const intensity = Math.min(1,p.age*10)*Math.pow(1-p.age/p.life,.82);
+            const x = p.x+p.vx*p.age, y = p.y+p.vy*p.age+43*p.age*p.age;
+            fwCtx.globalAlpha = 1;
+            fwCtx.strokeStyle = 'rgba(255,198,121,' + intensity*.8 + ')';
+            fwCtx.lineWidth = .85;
+            fwCtx.beginPath();
+            fwCtx.moveTo(p.x+p.vx*tail,p.y+p.vy*tail+43*tail*tail);
+            fwCtx.quadraticCurveTo(p.x+p.vx*(p.age+tail)/2, p.y+p.vy*(p.age+tail)/2+43*p.age*tail, x,y);
+            fwCtx.stroke();
+            mote(x,y,4.7,intensity*.85);
+        }
+        fwCtx.globalAlpha = 1;
+    }
+    function paint(dt, realDt) {
         elapsed += dt;
-        if (!dirty && !particles.length && !smokes.length) {
-            elapsed = 0;
+        fineElapsed += realDt;
+        const fineEffects = dedicationDust.length || fingertipDust.length || lastTip || ring || introComets.length;
+        if (!dirty && !particles.length && !smokes.length && !fineEffects) {
+            elapsed = fineElapsed = 0;
             return;
         }
         const step = 1 / 60;
@@ -159,11 +335,25 @@ export function createFireworks(fwCanvas) {
         }
         smokes.forEach(s => s.draw());
         particles.forEach(p => p.draw());
-        dirty = !!(particles.length || smokes.length);
+        paintFineEffects(fineElapsed);
+        fineElapsed=0;
+        dirty = !!(particles.length || smokes.length || fineEffects);
     }
     resizeFireworks();
     return {
-        resize: resizeFireworks, paint,
+        resize: resizeFireworks, paint, fingertip, releaseWords, introBurst,
+        clearIntro() { dedicationDust = []; ring = undefined; introComets = []; },
+        clearForReplay() {
+            launches.forEach(timer => clearTimeout(timer));
+            launches.clear();
+            particles = [];
+            smokes = [];
+            fingertipDust.length = tipTrace.length = 0;
+            lastTip = undefined;
+            launchedAt = -Infinity;
+            fwCtx.clearRect(0,0,fwWidth,fwHeight);
+        },
+        get fineEffects() { return { textDust: dedicationDust.length, tail: fingertipDust.length, ring: Boolean(ring), comets: introComets.length }; },
         trigger() {
             if (performance.now() - launchedAt < 4600) return false;
             launchedAt = performance.now();

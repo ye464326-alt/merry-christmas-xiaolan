@@ -12,11 +12,10 @@
     {"imports":{"three":"./vendor/three/core/three.module.js"}}
   </script>
 </head>
-<body>
+<body class="intro-active">
   <!-- Adapted from wangxj26/starlit-christmas-tree (Apache-2.0). See LICENSE and NOTICE. -->
   <main id="scene" aria-label="可旋转和缩放的鎏金圣诞树">
     <div id="canvas" tabindex="0" aria-label="圣诞树画布。方向键旋转，加减键缩放，空格键散开或聚拢。"></div>
-    <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
     <header class="greeting">
       <h1 id="greeting">MERRY CHRISTMAS</h1>
       <p id="dedication">FOR 小兰 · 圣诞快乐</p>
@@ -46,6 +45,21 @@
       </nav>
     </div>
   </main>
+  <section id="intro" data-phase="gate" aria-label="圣诞开场">
+    <div class="intro-cover" aria-hidden="true"></div>
+    <button id="intro-light" type="button">
+      <span class="intro-spark" aria-hidden="true">✦</span>
+      <span class="intro-action">轻触点亮</span>
+      <span class="intro-recipient">致小兰的圣诞树</span>
+    </button>
+    <div id="intro-note" hidden>
+      <p><span>希望每一个圣诞节，</span><wbr><span>都有我给你准备的仪式感</span></p>
+      <p>希望我们可以永远在一起</p>
+      <p class="intro-signature"><em>Dear</em> 小杰</p>
+    </div>
+    <button id="intro-skip" type="button">跳过</button>
+  </section>
+  <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
   <dialog id="settings" class="panel" aria-labelledby="settings-title">
     <div class="panel-header"><h2 id="settings-title">定制圣诞树</h2><button class="close" type="button" data-close="settings" aria-label="关闭定制">×</button></div>
     <div class="setting">
@@ -70,6 +84,9 @@
       <input id="music-file" type="file" accept="audio/*">
       <div class="music-actions"><button id="music" type="button" aria-pressed="false">播放八音盒</button><button id="music-reset" type="button" hidden>恢复八音盒</button></div>
       <small id="music-status" role="status">内置《平安夜》</small>
+    </div>
+    <div class="setting intro-setting">
+      <button id="intro-replay" type="button">重播开场仪式</button>
     </div>
   </dialog>
   <dialog id="photo-dialog" class="photo-dialog" aria-labelledby="album-title">
