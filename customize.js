@@ -136,6 +136,7 @@ export function customize({announce}) {
   const greeting=document.querySelector('#greeting');
   const dedication=document.querySelector('#dedication');
   const narrow=matchMedia('(max-width: 700px)');
+  const compactCards=matchMedia('(max-width: 700px), (pointer: coarse)');
   const limit=60;
   const photos=[];
   let selected=0;
@@ -220,7 +221,7 @@ export function customize({announce}) {
   stage.addEventListener('pointercancel',() => { touchStart=undefined; });
 
   function updateCards() {
-    const rows=narrow.matches ? ['34%','51%'] : ['30%','48%','66%'];
+    const rows=compactCards.matches ? ['34%','51%'] : ['30%','48%','66%'];
     cards.forEach((card,slot) => {
       if (!floating.checked || slot>=rows.length*2 || slot>=photos.length) {
         card.hidden=true;
@@ -244,13 +245,13 @@ export function customize({announce}) {
     });
   }
   const rotation=setInterval(() => {
-    const slots=narrow.matches ? 4 : 6;
+    const slots=compactCards.matches ? 4 : 6;
     if (document.hidden || album.open || settings.open || gallery.contains(document.activeElement) || gallery.matches(':hover') || !floating.checked || photos.length<=slots) return;
     firstCard=(firstCard+slots)%photos.length;
     updateCards();
   },7200);
   floating.addEventListener('change',updateCards);
-  narrow.addEventListener('change',updateCards);
+  compactCards.addEventListener('change',updateCards);
 
   function updateCount() {
     count.textContent=photos.length ? '已添加 '+photos.length+' / '+limit+' 张' : '可添加 '+limit+' 张照片';

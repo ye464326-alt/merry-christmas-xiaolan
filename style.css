@@ -125,7 +125,7 @@ input::file-selector-button, .music-actions button, .photo-actions button, #phot
   position: absolute;
   top: var(--row);
   inset-inline-start: clamp(14px, 11vw, 190px);
-  width: clamp(48px, 7vw, 104px);
+  width: min(clamp(48px, 7vw, 104px), 13dvh);
   aspect-ratio: 1 / 1.13;
   padding: 0;
   overflow: hidden;
@@ -173,9 +173,11 @@ input::file-selector-button, .music-actions button, .photo-actions button, #phot
   .view-tools { left: 12px; right: 12px; align-items: center; bottom: max(21px, calc(env(safe-area-inset-bottom) + 10px)); }
   .toolbar button { padding: 0 clamp(9px, 3.5vw, 14px); min-height: 44px; }
   .panel { margin: auto auto max(82px, calc(env(safe-area-inset-bottom) + 61px)); }
-  .memory { width: clamp(35px, 10.5vw, 67px); inset-inline-start: max(8px, env(safe-area-inset-left)); }
-  .memory:nth-child(even) { inset-inline-end: max(8px, env(safe-area-inset-right)); }
   .gesture-panel { right: 10px; bottom: max(82px, calc(env(safe-area-inset-bottom) + 71px)); width: 134px; }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .memory { width: min(clamp(35px, 10.5vw, 67px), 13dvh); inset-inline-start: max(8px, env(safe-area-inset-left)); }
+  .memory:nth-child(even) { inset-inline-end: max(8px, env(safe-area-inset-right)); }
 }
 @media (max-height: 490px) and (orientation: landscape) {
   .greeting { top: 13px; }
