@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090402">
+  <meta name="description" content="一棵由金色星尘与祝福组成的互动圣诞树">
+  <title>Merry Christmas · 致小兰</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {"imports":{"three":"./vendor/three/core/three.module.js"}}
+  </script>
+</head>
+<body>
+  <!-- Adapted from wangxj26/starlit-christmas-tree (Apache-2.0). See LICENSE and NOTICE. -->
+  <main id="scene" aria-label="可旋转和缩放的鎏金圣诞树">
+    <div id="canvas" tabindex="0" aria-label="圣诞树画布。方向键旋转，加减键缩放，空格键散开或聚拢。"></div>
+    <canvas id="fireworks-canvas" aria-hidden="true"></canvas>
+    <header class="greeting">
+      <h1 id="greeting">MERRY CHRISTMAS</h1>
+      <p id="dedication">FOR 小兰 · 圣诞快乐</p>
+    </header>
+    <div id="memories" aria-label="悬浮照片"></div>
+    <aside id="gesture-panel" class="gesture-panel" aria-label="手势识别" hidden>
+      <button id="gesture-preview-toggle" type="button" aria-controls="gesture-preview" aria-expanded="true">收起手势预览</button>
+      <div id="gesture-preview">
+        <video id="gesture-video" aria-label="镜像摄像头预览" autoplay muted playsinline></video>
+        <div class="gesture-help">张掌散开 · 握拳聚拢<br>挥手旋转 · 捏合切照片</div>
+      </div>
+      <div id="gesture-status" role="status"></div>
+    </aside>
+    <div class="view-tools">
+      <div class="toast" id="status" role="status" hidden></div>
+      <nav class="toolbar" aria-label="圣诞树工具">
+        <button id="scatter" type="button" aria-pressed="false"><span class="symbol" aria-hidden="true">✧</span>散开</button>
+        <button id="fireworks" type="button"><span class="symbol" aria-hidden="true">✷</span>烟花</button>
+        <button id="gesture" type="button" aria-pressed="false"><span class="symbol" aria-hidden="true">◌</span>手势</button>
+        <button id="customize" type="button" aria-haspopup="dialog"><span class="symbol" aria-hidden="true">＋</span>定制</button>
+      </nav>
+    </div>
+  </main>
+  <dialog id="settings" class="panel" aria-labelledby="settings-title">
+    <div class="panel-header"><h2 id="settings-title">定制圣诞树</h2><button class="close" type="button" data-close="settings" aria-label="关闭定制">×</button></div>
+    <div class="setting">
+      <label for="message">主标题</label>
+      <input id="message" type="text" maxlength="38" value="MERRY CHRISTMAS">
+      <label for="dedication-input">专属名字 / 副标题</label>
+      <input id="dedication-input" type="text" maxlength="48" value="FOR 小兰 · 圣诞快乐">
+    </div>
+    <div class="setting">
+      <label for="photos">回忆照片</label>
+      <input id="photos" type="file" accept="image/*" multiple>
+      <small id="photo-count" role="status">可添加 60 张照片</small>
+      <label class="photo-toggle"><input id="floating-photos" type="checkbox" checked> 显示画布浮卡</label>
+      <div class="photo-actions">
+        <button id="open-album" type="button" aria-haspopup="dialog" disabled>打开回忆相册</button>
+        <button id="clear-photos" type="button" disabled>清空照片</button>
+      </div>
+      <div id="photo-list"></div>
+    </div>
+    <div class="setting">
+      <label for="music-file">圣诞音乐</label>
+      <input id="music-file" type="file" accept="audio/*">
+      <div class="music-actions"><button id="music" type="button" aria-pressed="false">播放八音盒</button><button id="music-reset" type="button" hidden>恢复八音盒</button></div>
+      <small id="music-status" role="status">内置《平安夜》</small>
+    </div>
+  </dialog>
+  <dialog id="photo-dialog" class="photo-dialog" aria-labelledby="album-title">
+    <h2 id="album-title">回忆相册</h2>
+    <button class="close" type="button" data-close="photo-dialog" aria-label="关闭照片">×</button>
+    <div class="photo-stage"><img id="photo-preview" draggable="false" alt=""></div>
+    <div class="album-navigation">
+      <button id="previous-photo" type="button">上一张</button>
+      <div class="album-caption" role="status"><span id="album-page"></span><span id="photo-name"></span></div>
+      <button id="next-photo" type="button">下一张</button>
+    </div>
+  </dialog>
+  <template id="canvas-error">当前浏览器无法启动 3D 场景，请开启硬件加速后重新加载。</template>
+  <noscript>请开启 JavaScript 以观看圣诞树。</noscript>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
