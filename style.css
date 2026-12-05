@@ -196,6 +196,9 @@ input::file-selector-button, .music-actions button, .photo-actions button, #phot
   .gesture-panel { right: max(8px, env(safe-area-inset-right)); bottom: max(80px, calc(env(safe-area-inset-bottom) + 69px)); width: 120px; padding: 5px; font-size: 10px; }
   .gesture-panel button { min-height: 44px; }
 }
+@media (max-width: 700px) and (orientation: portrait) {
+  .gesture-panel { top: max(calc(7vh + 82px), calc(env(safe-area-inset-top) + 102px)); bottom: auto; }
+}
 @media (max-width: 700px), (pointer: coarse) {
   .memory { width: min(clamp(35px, 10.5vw, 67px), 13dvh); inset-inline-start: max(8px, env(safe-area-inset-left)); }
   .memory:nth-child(even) { inset-inline-end: max(8px, env(safe-area-inset-right)); }
