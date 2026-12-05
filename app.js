@@ -17,6 +17,18 @@ const preference=matchMedia('(prefers-reduced-motion: reduce)');
 const small=matchMedia('(max-width: 700px), (pointer:coarse)');
 let toastTimer;
 
+class RadialBloomPass extends UnrealBloomPass {
+  getSeperableBlurMaterial(radius) {
+    const material=super.getSeperableBlurMaterial(radius);
+    // A Gaussian with enough samples to reach its tail avoids boxy halos on isolated lights.
+    const sigma=Math.max(0.72,(radius-1)/2.8);
+    material.uniforms.gaussianCoefficients.value=Array.from({length:radius},(_,index) => {
+      return Math.exp(-0.5*(index/sigma)**2);
+    });
+    return material;
+  }
+}
+
 function announce(message) {
   clearTimeout(toastTimer);
   status.textContent=message;
@@ -37,7 +49,7 @@ function start(context,canvas) {
 
   const composer=new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene,camera));
-  const bloom=new UnrealBloomPass(new THREE.Vector2(1,1),0.45,0.27,1.12);
+  const bloom=new RadialBloomPass(new THREE.Vector2(1,1),0.40,0.34,1.12);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const backdrop=createBackdrop(scene);
@@ -102,7 +114,7 @@ function start(context,canvas) {
     camera.updateProjectionMatrix();
     composer.setPixelRatio(ratio);
     composer.setSize(width,height);
-    const bloomScale=mobile?0.61:0.77;
+    const bloomScale=mobile?0.85:1;
     bloom.setSize(width*ratio*bloomScale,height*ratio*bloomScale);
     backdrop.uAspect.value=camera.aspect;
     pixelFactor=height*ratio/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));
